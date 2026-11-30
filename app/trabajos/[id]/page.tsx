@@ -9,6 +9,7 @@ import { paraAsignar } from "@/lib/asignar";
 import { carpetaDe, exigirPersona } from "@/lib/sesion";
 import { crearClienteServidor, verComoId } from "@/lib/supabase/server";
 import { obtenerTrabajo, type Trabajo } from "@/lib/trabajos";
+import { misHerramientas } from "@/lib/herramientas";
 import { AccionConMotivo, MesCerrado } from "@/components/accion-con-motivo";
 import { mesDeFecha, mesesCerrados } from "@/lib/meses";
 import AceptarCotizacion from "./aceptar-cotizacion";
@@ -98,6 +99,12 @@ export default async function FichaTrabajo({ params }: PageProps<"/trabajos/[id]
     const c = data as { monto: number | string; saldo: number | string | null; motivo: string | null } | null;
     if (c && Number(c.saldo ?? 0) > 0) credito = { monto: Number(c.monto), saldo: Number(c.saldo), motivo: c.motivo };
   }
+  // Herramientas de asesor (0100) con los datos de este trabajo: clave, dirección, municipio y operación si se conoce.
+  const mias = await misHerramientas();
+  const conTrabajo = [
+    { clave: "ficha_captacion", liga: "ficha-captacion", texto: "Hacer ficha de captación" },
+    { clave: "checklist_documentos", liga: "checklist-documentos", texto: "Checklist de documentos" },
+  ].filter((h) => mias.some((m) => m.clave === h.clave));
   const porConfirmar = t.pagos.filter((p) => p.estado === "reportado").reduce((s, p) => s + p.monto, 0);
 
   return (
@@ -354,6 +361,19 @@ export default async function FichaTrabajo({ params }: PageProps<"/trabajos/[id]
               {t.cliente_telefono ? <Dato etiqueta="Teléfono" valor={t.cliente_telefono} /> : null}
               {t.cliente_correo ? <Dato etiqueta="Correo" valor={t.cliente_correo} /> : null}
             </dl>
+            {conTrabajo.length > 0 ? (
+              <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                {conTrabajo.map((h) => (
+                  <Link
+                    key={h.clave}
+                    href={`/herramientas/${h.liga}?trabajo=${t.id}`}
+                    className="flex min-h-12 items-center justify-center rounded-lg border border-primario px-4 text-center font-semibold text-primario"
+                  >
+                    {h.texto}
+                  </Link>
+                ))}
+              </div>
+            ) : null}
           </Seccion>
 
           {correcciones.length > 0 ? (

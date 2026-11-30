@@ -3581,9 +3581,9 @@ declare
   nv  uuid;
 begin
   perform pg_temp.sistema();
-  -- Este catálogo es el de antes de 0100: ficha y checklist apagadas aquí (las prueba su propia sección).
-  update herramientas set activa = false where organizacion_id = xg and clave in ('ficha_captacion', 'checklist_documentos');
-  perform pg_temp.igual((select count(*) from herramientas where organizacion_id = xg), 10::bigint, 'Cada organización nace con sus herramientas (0100: ficha y checklist)');
+  -- Este catálogo es el de antes de 0100: ficha, checklist, contrato y acta apagados aquí (los prueba su propia sección).
+  update herramientas set activa = false where organizacion_id = xg and clave in ('ficha_captacion', 'checklist_documentos', 'contrato_arrendamiento', 'acta_entrega');
+  perform pg_temp.igual((select count(*) from herramientas where organizacion_id = xg), 12::bigint, 'Cada organización nace con sus herramientas (0100: ficha y checklist; 0101: contrato y acta)');
   perform pg_temp.igual((select string_agg(clave, ',' order by orden) from herramientas where organizacion_id = xg and activa), 'mi_tarjeta,para_tus_clientes,invitar,agenda',
     'Activas: Mi tarjeta, Para tus clientes, Invita y la Agenda (solo admin_org, 0091); la calculadora aún no');
 
@@ -3624,8 +3624,8 @@ begin
   perform pg_temp.debe_fallar('select count(*) from herramientas', 'permission denied', 'Sin sesión no se lee el catálogo');
   perform pg_temp.sistema();
   update herramientas set activa = false, niveles = null where organizacion_id = xg and clave like 'calculadora%';
-  -- 0100: ficha y checklist vuelven a como las deja la migración (las prueba su propia sección).
-  update herramientas set activa = true where organizacion_id = xg and clave in ('ficha_captacion', 'checklist_documentos');
+  -- 0100 y 0101: vuelven a como las dejan las migraciones (las prueba su propia sección).
+  update herramientas set activa = true where organizacion_id = xg and clave in ('ficha_captacion', 'checklist_documentos', 'contrato_arrendamiento', 'acta_entrega');
 end;
 $$;
 
@@ -6673,6 +6673,40 @@ begin
   perform guardar_checklist_revisado(date '2026-11-20');
   perform pg_temp.sistema();
   perform pg_temp.igual((select checklist_revisado from ajustes where organizacion_id = xg), date '2026-11-20', 'admin_org guarda la fecha');
+end;
+$sec$;
+
+-- @@ Contrato y acta: solo admin_org hasta prender el interruptor de Ajustes (0101)
+do $sec$
+declare
+  xg uuid := pg_temp.xg();
+begin
+  perform pg_temp.sistema();
+  perform pg_temp.igual((select string_agg(clave || ':' || activa, ',' order by clave) from herramientas
+                          where organizacion_id = xg and clave in ('contrato_arrendamiento', 'acta_entrega')),
+    'acta_entrega:true,contrato_arrendamiento:true', 'XG: contrato y acta encendidos en el catálogo');
+  perform pg_temp.igual((select contratos_equipo from ajustes where organizacion_id = xg), false, 'El interruptor nace apagado');
+  perform pg_temp.como('xchel@arqosuv.com');
+  perform pg_temp.igual((select string_agg(clave, ',' order by orden) from mis_herramientas() where clave in ('contrato_arrendamiento', 'acta_entrega')),
+    'contrato_arrendamiento,acta_entrega', 'admin_org ve contrato y acta');
+  perform pg_temp.como('xchel+ana@arqosuv.com');
+  perform pg_temp.igual(exists (select 1 from mis_herramientas() where clave in ('contrato_arrendamiento', 'acta_entrega')), false,
+    'Con el interruptor apagado, el comisionista no los ve aunque el catálogo los tenga para su rol');
+  perform registrar_uso_herramienta('contrato_arrendamiento', 'acceso');
+  perform pg_temp.como('gaby@tasa.test');
+  perform pg_temp.igual(exists (select 1 from mis_herramientas() where clave = 'contrato_arrendamiento'), false, 'Finanzas tampoco');
+  perform pg_temp.debe_fallar($q$select guardar_contratos_equipo(true)$q$, 'Solo admin_org', 'Finanzas no prende el interruptor');
+  perform pg_temp.como('xchel@arqosuv.com');
+  perform guardar_contratos_equipo(true);
+  perform pg_temp.como('xchel+ana@arqosuv.com');
+  perform pg_temp.igual((select count(*) from mis_herramientas() where clave in ('contrato_arrendamiento', 'acta_entrega')), 2::bigint,
+    'Con el interruptor prendido, el catálogo decide (el comisionista los ve)');
+  perform pg_temp.como('xchel@arqosuv.com');
+  perform guardar_contratos_equipo(false);
+  perform pg_temp.sistema();
+  perform pg_temp.igual((select count(*) from eventos_uso where herramienta = 'contrato_arrendamiento'
+                          and persona_id = (select id from personas where correo = 'xchel+ana@arqosuv.com')), 0::bigint,
+    'Sin la herramienta, el comisionista no registra uso del contrato');
 end;
 $sec$;
 

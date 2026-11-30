@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { NextResponse } from "next/server";
 import { misHerramientas } from "@/lib/herramientas";
 import { obtenerSesion } from "@/lib/sesion";
+import { municipioPorClave } from "@/lib/traslado/calculo";
 import { crearClienteServidor, verComoId } from "@/lib/supabase/server";
 import { ARCHIVO, cspHerramienta, prepararHerramienta, type ClaveHerramientaAsesor, type ServiciosMgp } from "./preparar";
 
@@ -20,8 +21,19 @@ const NOTION_MGP: Record<keyof ServiciosMgp, string> = {
   clg: "Certificado de Libertad de Gravamen",
   renta: "Justipreciación de Rentas",
   regimen: "Régimen en Condominio",
+  fiscal: "Avalúo Hacendario",
   ov: "Opinión de Valor",
 };
+
+/**
+ * El tipo de operación, solo cuando el trabajo lo dice sin adivinar: una justipreciación de rentas es arrendamiento; un
+ * trabajo que nació de la calculadora de traslado es compraventa. Si no, la herramienta se queda con lo que ya trae.
+ */
+export function operacionDe(s: { calculo_traslado_id: string | null; servicios: { nombre_notion: string | null } | null }): "compraventa" | "arrendamiento" | null {
+  if (s.servicios?.nombre_notion === "Justipreciación de Rentas") return "arrendamiento";
+  if (s.calculo_traslado_id) return "compraventa";
+  return null;
+}
 
 const fechaLarga = (iso: string) =>
   new Intl.DateTimeFormat("es-MX", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" }).format(new Date(`${iso}T12:00:00Z`));
@@ -52,8 +64,9 @@ export async function servirHerramienta(liga: string, trabajo: string | null): P
       : Promise.resolve({ data: null }),
     clave === "checklist_documentos" ? supabase.from("ajustes").select("checklist_revisado").maybeSingle<{ checklist_revisado: string }>() : Promise.resolve({ data: null }),
     trabajo && /^[0-9a-f-]{36}$/.test(trabajo)
-      ? supabase.from("solicitudes").select("folio, inmueble_direccion, inmueble_municipio, inmueble_clave_catastral").eq("id", trabajo)
-          .maybeSingle<{ folio: string | null; inmueble_direccion: string | null; inmueble_municipio: string | null; inmueble_clave_catastral: string | null }>()
+      ? supabase.from("solicitudes").select("folio, inmueble_direccion, inmueble_municipio, inmueble_clave_catastral, calculo_traslado_id, servicios(nombre_notion)").eq("id", trabajo)
+          .maybeSingle<{ folio: string | null; inmueble_direccion: string | null; inmueble_municipio: string | null; inmueble_clave_catastral: string | null;
+            calculo_traslado_id: string | null; servicios: { nombre_notion: string | null } | null }>()
       : Promise.resolve({ data: null }),
   ]);
 
@@ -61,8 +74,17 @@ export async function servirHerramienta(liga: string, trabajo: string | null): P
   const s = solicitud.data;
   const prellenar: Record<string, string> = {};
   if (s) {
-    if (clave === "ficha_captacion") Object.assign(prellenar, { cat: s.inmueble_clave_catastral ?? "", calle: s.inmueble_direccion ?? "", mun: s.inmueble_municipio ?? "" });
-    if (clave === "checklist_documentos") prellenar.exp = [s.folio, s.inmueble_direccion].filter(Boolean).join(" · ");
+    const op = operacionDe(s);
+    if (clave === "ficha_captacion") {
+      // Sin municipio en el trabajo, el de la clave catastral (sus dos primeros dígitos).
+      const mun = s.inmueble_municipio || (s.inmueble_clave_catastral ? municipioPorClave(s.inmueble_clave_catastral) : null);
+      Object.assign(prellenar, { cat: s.inmueble_clave_catastral ?? "", calle: s.inmueble_direccion ?? "", mun: mun ?? "" });
+      if (op) prellenar.op = op === "arrendamiento" ? "Renta" : "Venta";
+    }
+    if (clave === "checklist_documentos") {
+      prellenar.exp = [s.folio, s.inmueble_direccion].filter(Boolean).join(" · ");
+      if (op) prellenar.op = op;
+    }
   }
   const solicitar: ServiciosMgp | null = servicios.data
     ? Object.fromEntries(Object.entries(NOTION_MGP)
@@ -86,6 +108,7 @@ export async function servirHerramienta(liga: string, trabajo: string | null): P
       catastro: mias.some((h) => h.clave === "mapa_catastral"),
       solicitar: solicitar && Object.keys(solicitar).length ? solicitar : null,
       revisado: ajustes.data?.checklist_revisado ? fechaLarga(ajustes.data.checklist_revisado) : null,
+      acta: clave === "contrato_arrendamiento" && mias.some((h) => h.clave === "acta_entrega"),
     });
   } catch (e) {
     console.error(`[tasa] ${e instanceof Error ? e.message : "Herramienta"} (${clave})`);

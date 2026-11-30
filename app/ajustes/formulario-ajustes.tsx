@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { BotonEnviar } from "@/components/boton-enviar";
 import { Aviso } from "@/components/aviso";
-import { fijarUltimoFolio, guardarAjustes, guardarChecklistRevisado, guardarLimiteEquipos, guardarPrefijo, guardarZonaEquipo, usarConectorManual, type EstadoAjustes } from "./acciones";
+import { fijarUltimoFolio, guardarAjustes, guardarChecklistRevisado, guardarContratosEquipo, guardarLimiteEquipos, guardarPrefijo, guardarZonaEquipo, usarConectorManual, type EstadoAjustes } from "./acciones";
 
 const INICIAL: EstadoAjustes = { mensaje: null, error: null };
 const ENTRADA =
@@ -286,6 +286,25 @@ export function FormularioZonaEquipo({ activa }: { activa: boolean }) {
       <label className="flex items-center gap-2 text-[0.9375rem] font-semibold">
         <input type="checkbox" name="zona_dxf_equipo" defaultChecked={activa} className="h-5 w-5 accent-primario" />
         El equipo puede bajar DXF por zona
+      </label>
+      <BotonEnviar variante="secundario">Guardar</BotonEnviar>
+      <Aviso estado={estado} />
+    </form>
+  );
+}
+
+/** Contrato y acta (0101): abrirlos más allá de admin_org. Apagado por omisión. */
+export function FormularioContratosEquipo({ activa }: { activa: boolean }) {
+  const [estado, enviar] = useActionState(guardarContratosEquipo, INICIAL);
+  return (
+    <form action={enviar} className="mt-3 flex flex-col gap-3">
+      <p className="text-[0.9375rem] leading-6 text-secundario">
+        Mientras el abogado los revisa, solo administración los ve. Prendido, los ve quien los tenga en Configuración (por
+        rol y, para comisionistas, por nivel).
+      </p>
+      <label className="flex items-center gap-2 text-[0.9375rem] font-semibold">
+        <input type="checkbox" name="contratos_equipo" defaultChecked={activa} className="h-5 w-5 accent-primario" />
+        Abrir contrato y acta al equipo y comisionistas
       </label>
       <BotonEnviar variante="secundario">Guardar</BotonEnviar>
       <Aviso estado={estado} />

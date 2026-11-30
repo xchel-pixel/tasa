@@ -161,6 +161,17 @@ export async function guardarChecklistRevisado(_previo: EstadoAjustes, formData:
   return { mensaje: "Guardado: la herramienta ya muestra la nueva fecha.", error: null };
 }
 
+/** Contrato y acta (0101): el interruptor para abrirlos más allá de admin_org. Apagado mientras el abogado los revisa. */
+export async function guardarContratosEquipo(_previo: EstadoAjustes, formData: FormData): Promise<EstadoAjustes> {
+  await exigirRol("admin_org");
+  const activa = formData.get("contratos_equipo") === "on";
+  const supabase = await crearClienteServidor();
+  const { error } = await supabase.rpc("guardar_contratos_equipo", { p_activa: activa });
+  if (error) return { mensaje: null, error: error.message || "No se pudo guardar." };
+  revalidatePath("/ajustes");
+  return { mensaje: activa ? "Guardado: contrato y acta los ve quien los tenga en Configuración (rol y nivel)." : "Guardado: contrato y acta solo para administración.", error: null };
+}
+
 /** DXF por zona (0098): el interruptor para abrirla al equipo. Apagado = solo admin_org. Queda en la bitácora. */
 export async function guardarZonaEquipo(_previo: EstadoAjustes, formData: FormData): Promise<EstadoAjustes> {
   await exigirRol("admin_org");

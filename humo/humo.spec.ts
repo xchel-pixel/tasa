@@ -66,6 +66,8 @@ type Pantalla = {
   publica?: boolean;
   /** Abre solo para super_plataforma (el admin_org de XG); a todos los demás los regresa al inicio. */
   soloSuperPlataforma?: boolean;
+  /** Si una ruta del patrón espera otra cosa (p. ej. contrato y acta, solo admin_org en 0101). */
+  esperaPorRuta?: Record<string, Record<Rol, Espera>>;
   /** Herramienta del catálogo: si no está activa para quien entra (p. ej. apagada en XG), lo regresa al inicio. */
   herramienta?: string;
 };
@@ -144,8 +146,10 @@ const PANTALLAS: Record<string, Pantalla> = {
   "/administracion": { rutas: () => ["/administracion"], espera: OPERACION },
   "/herramientas": { rutas: () => ["/herramientas"], espera: TODOS },
   // Herramientas de asesor (0100): encendidas en DEMO para admin_org, finanzas, equipo y comisionistas (no admin_marca).
-  "/herramientas/[herramienta]": { rutas: () => ["/herramientas/ficha-captacion", "/herramientas/checklist-documentos"],
-    espera: { admin_org: "abre", finanzas: "abre", admin_marca: "inicio", equipo: "abre", comisionista: "abre" } },
+  // Contrato y acta (0101): solo admin_org mientras el interruptor de Ajustes esté apagado.
+  "/herramientas/[herramienta]": { rutas: () => ["/herramientas/ficha-captacion", "/herramientas/checklist-documentos", "/herramientas/contrato-arrendamiento", "/herramientas/acta-entrega"],
+    espera: { admin_org: "abre", finanzas: "abre", admin_marca: "inicio", equipo: "abre", comisionista: "abre" },
+    esperaPorRuta: { "/herramientas/contrato-arrendamiento": SOLO_ADMIN, "/herramientas/acta-entrega": SOLO_ADMIN } },
   "/para-tus-clientes": { rutas: () => ["/para-tus-clientes"], espera: TODOS },
   "/invitar": { rutas: () => ["/invitar"], espera: TODOS },
   "/calculadora/mis-calculos": { rutas: () => ["/calculadora/mis-calculos"], espera: TODOS },
@@ -490,7 +494,7 @@ for (const q of QUIENES) {
             problemas.push(`Se acabó el tiempo antes de ${ruta} (${abiertas} páginas abiertas). Lentas: ${lentas.join("; ") || "ninguna sobre 5 s"}`);
             break recorrido;
           }
-          const espera = (p.soloSuperPlataforma && q.org !== "XG") || (p.herramienta && !misHerramientas.includes(p.herramienta)) ? "inicio" : p.espera[q.rol];
+          const espera = (p.soloSuperPlataforma && q.org !== "XG") || (p.herramienta && !misHerramientas.includes(p.herramienta)) ? "inicio" : (p.esperaPorRuta?.[ruta] ?? p.espera)[q.rol];
           const problema = await revisar(pagina, ruta, espera);
           abiertas++;
           if (problema) problemas.push(problema);

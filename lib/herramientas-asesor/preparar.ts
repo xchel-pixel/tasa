@@ -22,7 +22,7 @@ export const ARCHIVO: Record<ClaveHerramientaAsesor, string> = {
 };
 
 /** Los servicios del botón "Solicitar a MGP" (su id en el catálogo de la organización). */
-export type ServiciosMgp = Partial<Record<"clg" | "renta" | "regimen" | "ov", string>>;
+export type ServiciosMgp = Partial<Record<"clg" | "renta" | "regimen" | "fiscal" | "ov", string>>;
 
 export type Inyeccion = {
   nonce: string;
@@ -34,6 +34,16 @@ export type Inyeccion = {
   solicitar: ServiciosMgp | null;
   /** "27 de noviembre de 2026" (checklist). */
   revisado: string | null;
+  /** Contrato: la persona también tiene el acta (botón "Hacer acta de entrega con estos datos"). */
+  acta?: boolean;
+};
+
+/** Tesseract (lectura de INE del contrato), servido desde Tasa: se baja solo al tocar "Leer INE". */
+const OCR = {
+  script: "/vendor/tesseract-5.1.1/tesseract.min.js",
+  worker: "/vendor/tesseract-5.1.1/worker.min.js",
+  core: "/vendor/tesseract-core-5.1.1",
+  lang: "/vendor/tesseract-spa-1.0.0/4.0.0_best_int",
 };
 
 const VENDOR: [string, string][] = [
@@ -56,6 +66,11 @@ header{background:none!important;color:inherit!important;padding:10px 16px 0!imp
 header>div{display:none!important}
 .borrar{color:#04386c!important;border-color:#d5dbe3!important;background:#fff!important}
 .borrar.conf{background:#b3261e!important;border-color:#b3261e!important;color:#fff!important}
+.tasa-aviso{margin-top:12px;border:1px solid #F0D9A8;background:#FFF8EA;color:#4A3400;border-radius:10px;padding:12px 14px;font-size:14px;line-height:1.45}
+.tasa-aviso div{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
+.tasa-acta{margin-top:14px;border-top:1px solid #d5dbe3;padding-top:14px}
+.tasa-acta p{margin:6px 0 0;font-size:13px;color:#5E6B7D}
+.tasa-nota{margin:0 0 12px;border:1px solid #CFE3D6;background:#EEF8F1;color:#1F4D33;border-radius:10px;padding:10px 14px;font-size:14px}
 .tasa-mgp{display:inline-block;margin:6px 0 0 8px;font:inherit;font-size:13px;font-weight:700;color:#fff;background:#04386c;border:0;border-radius:8px;padding:6px 10px;cursor:pointer}
 </style>`;
 
@@ -81,15 +96,73 @@ function conexiones(i: Inyeccion): string {
     Storage.prototype.setItem=function(n,v){poner.call(this,n,v);if(this===localStorage&&String(n).indexOf("mgp_")===0&&n!=="mgp_asesor_v1"&&!localStorage.getItem(SELLO+n))poner.call(this,SELLO+n,String(Date.now()));};
     Storage.prototype.removeItem=function(n){quitar.call(this,n);if(this===localStorage&&String(n).indexOf("mgp_")===0)quitar.call(this,SELLO+n);};
   }catch(e){}
-  // El PDF bajado queda en el uso de la persona (solo que lo bajó; nada del contenido).
+  // El PDF bajado queda en el uso de la persona (solo que lo bajó; nada del contenido). Va a la liga (ficha-captacion), no a la clave.
   var clic=HTMLAnchorElement.prototype.click;
-  HTMLAnchorElement.prototype.click=function(){try{if(this.download&&/[.]pdf$/i.test(this.download))navigator.sendBeacon("/h/"+CLAVE+"/uso",new Blob(["pdf"],{type:"text/plain"}));}catch(e){}return clic.call(this);};
+  HTMLAnchorElement.prototype.click=function(){try{if(this.download&&/[.]pdf$/i.test(this.download))navigator.sendBeacon(${json(`/h/${i.herramienta.replaceAll("_", "-")}/uso`)},new Blob(["pdf"],{type:"text/plain"}));}catch(e){}return clic.call(this);};
   // La altura, para que el marco de Tasa no tenga barra propia.
   function altura(){try{parent.postMessage({tasaAltura:document.documentElement.scrollHeight,herramienta:CLAVE},location.origin);}catch(e){}}
   addEventListener("load",altura);
   try{new ResizeObserver(altura).observe(document.documentElement);}catch(e){}
   ${i.solicitar ? botonMgp(i.solicitar) : ""}
+  ${i.herramienta === "contrato_arrendamiento" ? contrato(i) : ""}
+  ${i.herramienta === "acta_entrega" ? actaDesdeContrato() : ""}
 })();`;
+}
+
+/**
+ * Contrato: Tesseract se baja de Tasa solo al tocar "Leer INE"; aviso antes de bajar un PDF que lleva INE; y el paso de
+ * datos al acta, en el navegador (sessionStorage de esta pestaña), sin pasar por el servidor.
+ */
+function contrato(i: Inyeccion): string {
+  return `
+  window.TASA_ocr={workerPath:location.origin+${json(OCR.worker)},corePath:location.origin+${json(OCR.core)},langPath:location.origin+${json(OCR.lang)},workerBlobURL:false};
+  var cargando=null;
+  window.TASA_tesseract=function(){
+    if(window.Tesseract)return Promise.resolve();
+    if(!cargando)cargando=new Promise(function(ok,mal){var s=document.createElement("script");s.src=${json(OCR.script)};s.nonce=${json(i.nonce)};
+      s.onload=function(){ok();};s.onerror=function(){cargando=null;mal(new Error("Worker no disponible"));};document.head.appendChild(s);});
+    return cargando;};
+  // Aviso: el PDF del contrato lleva las fotos de la INE (Anexo B).
+  var avisado=false;
+  document.addEventListener("click",function(e){
+    var b=e.target&&e.target.closest&&e.target.closest("#dl_contrato");
+    if(!b||avisado||!document.querySelector(".thumbs img"))return;
+    e.preventDefault();e.stopImmediatePropagation();
+    if(document.getElementById("tasa_aviso_ine"))return;
+    var a=document.createElement("div");a.id="tasa_aviso_ine";a.className="tasa-aviso";
+    a.innerHTML="<b>Este PDF lleva las fotos de la INE de las partes</b> (Anexo B). Guárdalo en un lugar seguro y compártelo solo con quienes firman: no lo mandes a grupos ni lo dejes en equipos ajenos.<div><button type=\\"button\\" class=\\"btn\\" data-tasa=\\"si\\">Descargar con INE</button><button type=\\"button\\" class=\\"btn sec\\" data-tasa=\\"no\\">Cancelar</button></div>";
+    a.addEventListener("click",function(ev){var q=ev.target&&ev.target.getAttribute&&ev.target.getAttribute("data-tasa");if(!q)return;
+      a.remove();if(q==="si"){avisado=true;try{b.click();}finally{avisado=false;}}});
+    var st=document.getElementById("dl_status");if(st)st.parentNode.insertBefore(a,st);else b.parentNode.appendChild(a);
+    a.scrollIntoView({block:"nearest"});
+  },true);
+  ${i.acta ? `
+  // Contrato → acta: inmueble, partes, fecha de firma y depósito. Nada de INE, CURP, RFC ni CLABE.
+  addEventListener("load",function(){
+    var st=document.getElementById("dl_status");if(!st)return;
+    var c=document.createElement("div");c.className="tasa-acta";
+    c.innerHTML="<button type=\\"button\\" class=\\"btn sec\\" id=\\"tasa_hacer_acta\\">Hacer acta de entrega con estos datos</button><p>Pasa al acta el inmueble, las partes, la fecha del contrato y el depósito. No pasa la INE ni datos de identificación, y no se guarda en el servidor.</p>";
+    st.parentNode.insertBefore(c,st.nextSibling);
+    document.getElementById("tasa_hacer_acta").addEventListener("click",function(){
+      var s=typeof S==="function"?S():{};
+      var nom=function(p){return (s[p+"_tipo"]==="moral"?s[p+"_razon"]:s[p+"_nombre"])||"";};
+      var dep=Number(s.co_renta||0)*Number(s.co_dep||0);
+      var d={ac_tipo:s.in_tipo,ac_mun:s.in_mun,ac_dom:s.in_dom,ac_cat:s.in_cat,ac_fcon:s.fi_fecha,ac_arr:nom("ar"),ac_art:nom("at"),dep:dep>0?String(Math.round(dep*100)/100):""};
+      Object.keys(d).forEach(function(k){if(!d[k])delete d[k];});
+      try{sessionStorage.setItem("tasa_contrato_acta",JSON.stringify(d));}catch(e){}
+      top.location.href="/herramientas/acta-entrega";
+    });
+  });` : ""}`;
+}
+
+/** Acta: si viene del contrato (misma pestaña), toma esos datos una sola vez y los borra. */
+function actaDesdeContrato(): string {
+  return `
+  try{var de=sessionStorage.getItem("tasa_contrato_acta");
+    if(de){sessionStorage.removeItem("tasa_contrato_acta");window.TASA_prellenar=Object.assign({},window.TASA_prellenar||{},JSON.parse(de));
+      addEventListener("DOMContentLoaded",function(){var w=document.querySelector(".wrap");if(!w)return;var n=document.createElement("p");n.className="tasa-nota";
+        n.textContent="Llenamos el inmueble, las partes, la fecha del contrato y el depósito con los datos del contrato. Revísalos.";w.insertBefore(n,w.firstChild);});}
+  }catch(e){}`;
 }
 
 /** "Solicitar a MGP" junto a cada consejo que dice que MGP lo hace; abre la solicitud con el servicio ya elegido. */
@@ -97,7 +170,7 @@ function botonMgp(s: ServiciosMgp): string {
   return `
   var SERV=${json(s)};
   var TEMAS=[["clg",/libertad de gravamen/i,"Certificado de libertad de gravamen"],["renta",/justipreciaci/i,"Justipreciación de rentas"],
-    ["regimen",/r[eé]gimen en condominio/i,"Régimen en condominio"],["ov",/opini[oó]n de valor|aval[uú]o MGP/i,"Opinión de valor"]];
+    ["regimen",/r[eé]gimen en condominio/i,"Régimen en condominio"],["fiscal",/aval[uú]o fiscal|hacendario/i,"Avalúo hacendario"],["ov",/opini[oó]n de valor|aval[uú]o MGP/i,"Opinión de valor"]];
   function campo(k){var e=document.querySelector('[data-k="'+k+'"]');return e&&e.value?String(e.value).trim():"";}
   function marcar(){
     document.querySelectorAll("li, .t, .tip, .note").forEach(function(el){
@@ -127,6 +200,16 @@ export function prepararHerramienta(original: string, i: Inyeccion): string {
   if (!html.includes(FUENTES_GOOGLE[2])) throw new Error("Herramienta: no se encontró la letra de Google");
   html = html.split("\n").filter((l) => !/<link[^>]*fonts[.]g(oogleapis|static)[.]com/.test(l)).join("\n");
   for (const [cdn, local] of VENDOR) if (html.includes(cdn)) html = html.split(cdn).join(local);
+  if (i.herramienta === "contrato_arrendamiento") {
+    // Tesseract ya no se carga con la página: se baja de Tasa al tocar "Leer INE" (y no al subir las fotos).
+    html = reemplazar(html, '<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>\n', "", "Tesseract");
+    html = reemplazar(html, 'if(!window.Tesseract)throw new Error("Worker no disponible");', "await window.TASA_tesseract();", "la carga de Tesseract");
+    html = reemplazar(html, '{langPath:"https://cdn.jsdelivr.net/npm/@tesseract.js-data/spa/4.0.0_best_int"}', "window.TASA_ocr", "los datos de español");
+    html = reemplazar(html, "if(IMGS[p].f1&&IMGS[p].f2)leerINE(p);else{",
+      'if(IMGS[p].f1&&IMGS[p].f2){const st=$("#"+p+"_st");st.className="status";st.textContent="Listas para el Anexo B. Toca «Leer INE» para llenar los datos.";}else{',
+      "la lectura al subir las fotos");
+    html = reemplazar(html, ">Volver a intentar lectura</button>", ">Leer INE</button>", "el botón de lectura");
+  }
   if (/https:[/][/](cdnjs|cdn[.]jsdelivr|unpkg|fonts[.]g)/.test(html.replace(/https:[/][/]wa[.]me/g, ""))) {
     throw new Error("Herramienta: quedó una dependencia externa");
   }

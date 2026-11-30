@@ -27,6 +27,11 @@ const GRUPOS: { titulo: string; tarjetas: Tarjeta[]; vacio?: string }[] = [
     // El comisionista la tiene en Mis trabajos (Referidos).
     { clave: "invitar", href: "/invitar", detalle: "Tu liga para invitar a otros aliados.", ilustracion: "herramienta-invitar", soloStaff: true },
   ] },
+  // 0101: solo admin_org mientras el abogado los revisa (interruptor en Ajustes).
+  { titulo: "Arrendamiento", tarjetas: [
+    { clave: "contrato_arrendamiento", href: "/herramientas/contrato-arrendamiento", detalle: "Contrato para Querétaro con inventario y anexo de INE, en PDF.", ilustracion: "herramienta-contrato" },
+    { clave: "acta_entrega", href: "/herramientas/acta-entrega", detalle: "Entrega o devolución del inmueble, con fotos y depósito.", ilustracion: "herramienta-acta" },
+  ] },
   { titulo: "Calculadoras", tarjetas: [], vacio: "Capacidad de crédito y rentabilidad de una renta." },
 ];
 

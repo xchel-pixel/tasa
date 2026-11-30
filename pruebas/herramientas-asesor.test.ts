@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { ARCHIVO, cspHerramienta, prepararHerramienta, type ClaveHerramientaAsesor, type Inyeccion } from "@/lib/herramientas-asesor/preparar";
+import { operacionDe, POR_LIGA } from "@/lib/herramientas-asesor/servir";
 
 /**
  * Herramientas de asesor (0100): lo que Tasa les cambia antes de entregarlas. Sin dependencias externas, sin scripts sin
@@ -12,8 +13,7 @@ const original = (c: ClaveHerramientaAsesor) => readFileSync(join(import.meta.di
 const base = (herramienta: ClaveHerramientaAsesor, extra: Partial<Inyeccion> = {}): Inyeccion => ({
   nonce: "NONCE123", herramienta, asesor: null, prellenar: null, catastro: false, solicitar: null, revisado: null, ...extra,
 });
-// El contrato (fase 3) todavía trae Tesseract de un CDN: hasta servirlo desde Tasa, no se entrega.
-const CLAVES: ClaveHerramientaAsesor[] = ["ficha_captacion", "checklist_documentos", "acta_entrega"];
+const CLAVES: ClaveHerramientaAsesor[] = ["ficha_captacion", "checklist_documentos", "contrato_arrendamiento", "acta_entrega"];
 
 describe("Preparar las herramientas", () => {
   test.each(CLAVES)("%s: sin CDN ni Google Fonts; jsPDF, pdf.js y QRious desde /vendor con versión fija", (c) => {
@@ -65,8 +65,44 @@ describe("Preparar las herramientas", () => {
     expect(html).toContain("Requisitos revisados al <b>15 de enero de 2027</b>");
     expect(html).not.toContain("27 de noviembre de 2026");
   });
-  test("el contrato no se sirve mientras dependa de un CDN (Tesseract, fase 3)", () => {
-    expect(() => prepararHerramienta(original("contrato_arrendamiento"), base("contrato_arrendamiento"))).toThrow(/dependencia externa/);
+  test.each(CLAVES)("%s: el aviso del PDF va a la ruta que lo registra (/h/<liga>/uso)", (c) => {
+    const liga = Object.entries(POR_LIGA).find(([, v]) => v === c)![0];
+    expect(prepararHerramienta(original(c), base(c))).toContain(`sendBeacon("/h/${liga}/uso"`);
+  });
+  test("Solicitar a MGP también en el avalúo fiscal (hacendario)", () => {
+    const html = prepararHerramienta(original("checklist_documentos"), base("checklist_documentos", { solicitar: { fiscal: "id-hac" } }));
+    expect(html).toContain('"fiscal":"id-hac"');
+    expect(html).toContain('["fiscal",/aval[uú]o fiscal|hacendario/i,"Avalúo hacendario"]');
+  });
+  test("contrato: Tesseract y el español desde Tasa, y solo al tocar Leer INE (no con la página ni al subir las fotos)", () => {
+    const html = prepararHerramienta(original("contrato_arrendamiento"), base("contrato_arrendamiento"));
+    expect(html).not.toMatch(/<script[^>]*tesseract/);
+    expect(html).toContain("await window.TASA_tesseract();");
+    expect(html).toContain('Tesseract.createWorker("spa",1,window.TASA_ocr)');
+    expect(html).toContain('"/vendor/tesseract-5.1.1/tesseract.min.js"');
+    expect(html).toContain('"/vendor/tesseract-spa-1.0.0/4.0.0_best_int"');
+    expect(html).not.toContain("if(IMGS[p].f1&&IMGS[p].f2)leerINE(p)");
+    expect(html).toContain(">Leer INE</button>");
+  });
+  test("contrato: aviso antes de bajar un PDF que lleva INE", () => {
+    const html = prepararHerramienta(original("contrato_arrendamiento"), base("contrato_arrendamiento"));
+    expect(html).toContain('closest("#dl_contrato")');
+    expect(html).toContain("Este PDF lleva las fotos de la INE de las partes");
+  });
+  test("contrato → acta: solo si tiene el acta; por sessionStorage, sin INE ni identificaciones", () => {
+    expect(prepararHerramienta(original("contrato_arrendamiento"), base("contrato_arrendamiento"))).not.toContain("tasa_hacer_acta");
+    const html = prepararHerramienta(original("contrato_arrendamiento"), base("contrato_arrendamiento", { acta: true }));
+    expect(html).toContain('sessionStorage.setItem("tasa_contrato_acta"');
+    const pasa = html.slice(html.indexOf("var d={"), html.indexOf("};", html.indexOf("var d={")));
+    expect(pasa).toContain("ac_dom:s.in_dom");
+    expect(pasa).not.toMatch(/curp|clave|cic|rfc|clabe|_f1|_f2/);
+    const acta = prepararHerramienta(original("acta_entrega"), base("acta_entrega"));
+    expect(acta).toContain('sessionStorage.removeItem("tasa_contrato_acta")');
+  });
+  test("tipo de operación del trabajo: solo cuando se sabe", () => {
+    expect(operacionDe({ calculo_traslado_id: null, servicios: { nombre_notion: "Justipreciación de Rentas" } })).toBe("arrendamiento");
+    expect(operacionDe({ calculo_traslado_id: "x", servicios: { nombre_notion: "Avalúo Comercial" } })).toBe("compraventa");
+    expect(operacionDe({ calculo_traslado_id: null, servicios: { nombre_notion: "Avalúo Comercial" } })).toBeNull();
   });
   test("si una versión nueva cambia lo que se espera, falla claro (no sirve a medias)", () => {
     expect(() => prepararHerramienta("<html><head></head><body></body></html>", base("ficha_captacion"))).toThrow(/Herramienta/);
