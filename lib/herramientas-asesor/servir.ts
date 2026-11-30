@@ -22,6 +22,7 @@ const NOTION_MGP: Record<keyof ServiciosMgp, string> = {
   renta: "Justipreciación de Rentas",
   regimen: "Régimen en Condominio",
   fiscal: "Avalúo Hacendario",
+  revision: "Avalúo Hacendario con Revisión de Valor",
   ov: "Opinión de Valor",
 };
 

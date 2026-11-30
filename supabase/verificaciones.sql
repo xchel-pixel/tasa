@@ -6710,6 +6710,15 @@ begin
 end;
 $sec$;
 
+-- @@ Servicio de revisión de valor para el botón del checklist (0102)
+do $sec$
+begin
+  perform pg_temp.sistema();
+  perform pg_temp.igual((select count(*) from servicios where organizacion_id = pg_temp.xg() and activo
+                          and nombre_notion = 'Avalúo Hacendario con Revisión de Valor'), 1::bigint, 'XG: el servicio de revisión de valor con su nombre en Notion');
+end;
+$sec$;
+
 -- @@ Fin
 do $$ begin raise notice 'Verificaciones correctas.'; end $$;
 

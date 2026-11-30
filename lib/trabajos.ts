@@ -33,6 +33,8 @@ export type Trabajo = {
   estado: "solicitada" | "cotizada" | "vencida" | "tramite" | "cancelada";
   estatus_publico: EstatusPublico;
   servicio: string;
+  /** Su nombre en Notion ("Avalúo Comercial"): el mismo en todas las organizaciones, para decidir por tipo de servicio. */
+  servicio_notion: string | null;
   marca: string | null;
   inmueble_direccion: string;
   inmueble_municipio: string | null;
@@ -107,7 +109,7 @@ type FilaFicha = {
   monto_iva: string | number;
   monto_terceros: string | number;
   monto_total: string | number;
-  servicios: { nombre: string } | null;
+  servicios: { nombre: string; nombre_notion: string | null } | null;
   marcas: { nombre: string } | null;
   cuentas_receptoras: Cuenta;
   honorario_tipo: TipoHonorario;
@@ -148,7 +150,7 @@ export async function obtenerTrabajo(id: string): Promise<Trabajo | null> {
          comisionistas(personas!comisionistas_persona_id_fkey(nombre:nombre_visible)),
          honorario_tipo, honorario_minimo, honorario_estimado, honorario_final_en,
          ligada:ligada_a(id, folio, cliente_nombre),
-         servicios(nombre), marcas(nombre), cuentas_receptoras(titular, banco, clabe),
+         servicios(nombre, nombre_notion), marcas(nombre), cuentas_receptoras(titular, banco, clabe),
          pagos(id, via, monto, fecha_pago, referencia, nota, recibido_por, estado, motivo_rechazo, motivo_retiro, reportado_por,
                recibio_asesor, entregar_antes, entregado_en),
          historial_estatus(estatus_publico, desde),
@@ -168,6 +170,7 @@ export async function obtenerTrabajo(id: string): Promise<Trabajo | null> {
   return {
     ...(f as unknown as Trabajo),
     servicio: f.servicios?.nombre ?? "",
+    servicio_notion: f.servicios?.nombre_notion ?? null,
     marca: f.marcas?.nombre ?? null,
     comisionista: f.comisionistas?.personas?.nombre ?? null,
     cuenta: f.cuentas_receptoras,

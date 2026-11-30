@@ -22,7 +22,7 @@ export const ARCHIVO: Record<ClaveHerramientaAsesor, string> = {
 };
 
 /** Los servicios del botón "Solicitar a MGP" (su id en el catálogo de la organización). */
-export type ServiciosMgp = Partial<Record<"clg" | "renta" | "regimen" | "fiscal" | "ov", string>>;
+export type ServiciosMgp = Partial<Record<"clg" | "renta" | "regimen" | "revision" | "fiscal" | "ov", string>>;
 
 export type Inyeccion = {
   nonce: string;
@@ -70,6 +70,8 @@ header>div{display:none!important}
 .tasa-aviso div{margin-top:10px;display:flex;gap:8px;flex-wrap:wrap}
 .tasa-acta{margin-top:14px;border-top:1px solid #d5dbe3;padding-top:14px}
 .tasa-acta p{margin:6px 0 0;font-size:13px;color:#5E6B7D}
+.tasa-leido{margin-top:6px;font-size:13px;color:#4A3400;background:#FFF8EA;border:1px solid #F0D9A8;border-radius:8px;padding:6px 10px;display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.tasa-leido .btn{padding:4px 10px;font-size:13px}
 .tasa-nota{margin:0 0 12px;border:1px solid #CFE3D6;background:#EEF8F1;color:#1F4D33;border-radius:10px;padding:10px 14px;font-size:14px}
 .tasa-mgp{display:inline-block;margin:6px 0 0 8px;font:inherit;font-size:13px;font-weight:700;color:#fff;background:#04386c;border:0;border-radius:8px;padding:6px 10px;cursor:pointer}
 </style>`;
@@ -170,7 +172,7 @@ function botonMgp(s: ServiciosMgp): string {
   return `
   var SERV=${json(s)};
   var TEMAS=[["clg",/libertad de gravamen/i,"Certificado de libertad de gravamen"],["renta",/justipreciaci/i,"Justipreciación de rentas"],
-    ["regimen",/r[eé]gimen en condominio/i,"Régimen en condominio"],["fiscal",/aval[uú]o fiscal|hacendario/i,"Avalúo hacendario"],["ov",/opini[oó]n de valor|aval[uú]o MGP/i,"Opinión de valor"]];
+    ["regimen",/r[eé]gimen en condominio/i,"Régimen en condominio"],["revision",/valor catastral|revisi[oó]n de valor/i,"Revisión del valor catastral"],["fiscal",/aval[uú]o fiscal|hacendario/i,"Avalúo hacendario"],["ov",/opini[oó]n de valor|aval[uú]o MGP/i,"Opinión de valor"]];
   function campo(k){var e=document.querySelector('[data-k="'+k+'"]');return e&&e.value?String(e.value).trim():"";}
   function marcar(){
     document.querySelectorAll("li, .t, .tip, .note").forEach(function(el){
@@ -187,6 +189,32 @@ function botonMgp(s: ServiciosMgp): string {
     });
   }
   addEventListener("load",function(){marcar();new MutationObserver(marcar).observe(document.body,{childList:true,subtree:true});});`;
+}
+
+/**
+ * Leer INE: solo llena lo vacío (o lo que ya dice lo mismo). Si el campo trae otro dato, no lo toca: muestra lo leído abajo,
+ * con "Usar este dato". Sin plantillas de texto (`): va tal cual dentro del script del contrato.
+ */
+const LECTURA_INE = String.raw`    const r=parseINE(t1,t2),ok=[],no=[],dif=[];
+    const igual=(a,b)=>{const n=v=>String(v).normalize("NFD").replace(/\p{M}/gu,"").replace(/\s+/g," ").trim().toUpperCase();return n(a)===n(b);};
+    CAMPOS.forEach(([k,l])=>{const e=$('[data-k="'+p+'_'+k+'"]');const vieja=e.parentElement.querySelector(".tasa-leido");if(vieja)vieja.remove();
+      if(!r[k]){if(!e.value)no.push(l);return;}
+      if(!e.value.trim()||igual(e.value,r[k])){e.value=r[k];e.style.background="#EEF8F1";ok.push(l);if(e.dataset.fmt)fmtCheck(e);return;}
+      dif.push(l);const d=document.createElement("div");d.className="tasa-leido";d.append("Leído de la INE: ");const b=document.createElement("b");b.textContent=r[k];d.append(b);
+      const u=document.createElement("button");u.type="button";u.className="btn sec";u.textContent="Usar este dato";
+      u.addEventListener("click",()=>{e.value=r[k];e.style.background="#EEF8F1";if(e.dataset.fmt)fmtCheck(e);d.remove();sync();save();});d.append(u);e.parentElement.appendChild(d);});
+    no.push("domicilio");sync();save();
+    st.className="status "+(ok.length||dif.length?"ok":"err");
+    st.innerHTML=(ok.length?"✓ Leídos completos y verificados: <b>"+ok.join(", ")+"</b> (en verde).<br>":dif.length?"":"No se pudo leer ningún dato completo. ")+
+      (dif.length?"Ya tenían otro dato y no se cambiaron: <b>"+dif.join(", ")+"</b>. Abajo de cada uno está lo leído, con «Usar este dato».<br>":"")+
+      "<span style=\"color:var(--err)\">Captura a mano viendo la imagen: "+no.join(", ")+".</span>";`;
+
+/** Cambia el tramo que va de `inicio` a `fin` (incluidos); falla claro si no está. */
+function reemplazarTramo(html: string, inicio: string, fin: string, nuevo: string, que: string): string {
+  const a = html.indexOf(inicio);
+  const b = a < 0 ? -1 : html.indexOf(fin, a);
+  if (a < 0 || b < 0 || html.indexOf(inicio, a + 1) >= 0) throw new Error(`Herramienta: no se encontró ${que}`);
+  return html.slice(0, a) + nuevo + html.slice(b + fin.length);
 }
 
 function reemplazar(html: string, buscado: string, nuevo: string, que: string): string {
@@ -209,6 +237,7 @@ export function prepararHerramienta(original: string, i: Inyeccion): string {
       'if(IMGS[p].f1&&IMGS[p].f2){const st=$("#"+p+"_st");st.className="status";st.textContent="Listas para el Anexo B. Toca «Leer INE» para llenar los datos.";}else{',
       "la lectura al subir las fotos");
     html = reemplazar(html, ">Volver a intentar lectura</button>", ">Leer INE</button>", "el botón de lectura");
+    html = reemplazarTramo(html, "    const r=parseINE(t1,t2),ok=[],no=[];", 'Captura a mano viendo la imagen: ${no.join(", ")}.</span>`;', LECTURA_INE, "la lectura de la INE");
   }
   if (/https:[/][/](cdnjs|cdn[.]jsdelivr|unpkg|fonts[.]g)/.test(html.replace(/https:[/][/]wa[.]me/g, ""))) {
     throw new Error("Herramienta: quedó una dependencia externa");

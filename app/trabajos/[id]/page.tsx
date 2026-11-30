@@ -21,6 +21,9 @@ import { ModalidadComision, type VistaModalidad } from "./modalidad";
 
 export const metadata = { title: "Trabajo — Tasa" };
 
+/** Servicios (por su nombre en Notion) en los que se ofrece "Hacer ficha de captación". */
+const FICHA_EN = ["Opinión de Valor", "Avalúo Comercial", "Avalúo Bancario", "Justipreciación de Rentas"];
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function FichaTrabajo({ params }: PageProps<"/trabajos/[id]">) {
@@ -100,11 +103,12 @@ export default async function FichaTrabajo({ params }: PageProps<"/trabajos/[id]
     if (c && Number(c.saldo ?? 0) > 0) credito = { monto: Number(c.monto), saldo: Number(c.saldo), motivo: c.motivo };
   }
   // Herramientas de asesor (0100) con los datos de este trabajo: clave, dirección, municipio y operación si se conoce.
+  // La ficha, solo en trabajos de valor de un inmueble que se va a comercializar; el checklist, en todos.
   const mias = await misHerramientas();
   const conTrabajo = [
-    { clave: "ficha_captacion", liga: "ficha-captacion", texto: "Hacer ficha de captación" },
-    { clave: "checklist_documentos", liga: "checklist-documentos", texto: "Checklist de documentos" },
-  ].filter((h) => mias.some((m) => m.clave === h.clave));
+    { clave: "ficha_captacion", liga: "ficha-captacion", texto: "Hacer ficha de captación", aplica: FICHA_EN.includes(t.servicio_notion ?? "") },
+    { clave: "checklist_documentos", liga: "checklist-documentos", texto: "Checklist de documentos", aplica: true },
+  ].filter((h) => h.aplica && mias.some((m) => m.clave === h.clave));
   const porConfirmar = t.pagos.filter((p) => p.estado === "reportado").reduce((s, p) => s + p.monto, 0);
 
   return (

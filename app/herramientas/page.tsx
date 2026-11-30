@@ -69,7 +69,7 @@ export default async function Herramientas() {
                 ) : (
                   <div className="mt-2 flex items-center gap-4 rounded-xl border border-dashed border-linea bg-alterno p-4">
                     <Ilustracion nombre="vacio-calculadoras" className="h-[72px] w-[96px]" />
-                    <p className="text-[0.9375rem] leading-6 text-secundario"><b className="text-texto">Muy pronto.</b> {g.vacio}</p>
+                    <p className="text-[0.9375rem] leading-6 text-secundario"><b className="text-texto">En preparación.</b> {g.vacio}</p>
                   </div>
                 )}
               </section>

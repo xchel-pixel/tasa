@@ -69,6 +69,24 @@ describe("Preparar las herramientas", () => {
     const liga = Object.entries(POR_LIGA).find(([, v]) => v === c)![0];
     expect(prepararHerramienta(original(c), base(c))).toContain(`sendBeacon("/h/${liga}/uso"`);
   });
+  test.each(CLAVES)("%s: cada <script> que entrega Tasa es JavaScript válido", (c) => {
+    const html = prepararHerramienta(original(c), base(c, { acta: true, catastro: true, solicitar: { clg: "a", revision: "b" } }));
+    const cuerpos = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map((m) => m[1]).filter((s) => s.trim());
+    expect(cuerpos.length).toBeGreaterThan(0);
+    for (const s of cuerpos) expect(() => new Function(s)).not.toThrow();
+  });
+  test("Solicitar a MGP en la revisión del valor catastral", () => {
+    const html = prepararHerramienta(original("checklist_documentos"), base("checklist_documentos", { solicitar: { revision: "id-rv" } }));
+    expect(html).toContain('"revision":"id-rv"');
+    expect(html).toContain('["revision",/valor catastral|revisi[oó]n de valor/i,');
+  });
+  test("Leer INE: solo llena lo vacío; si ya hay otro dato, muestra lo leído con Usar este dato", () => {
+    const html = prepararHerramienta(original("contrato_arrendamiento"), base("contrato_arrendamiento"));
+    expect(html).not.toContain('if(r[k]){e.value=r[k];');
+    expect(html).toContain("if(!e.value.trim()||igual(e.value,r[k]))");
+    expect(html).toContain('u.textContent="Usar este dato"');
+    expect(html).toContain(String.raw`.replace(/\p{M}/gu,"").replace(/\s+/g," ")`);
+  });
   test("Solicitar a MGP también en el avalúo fiscal (hacendario)", () => {
     const html = prepararHerramienta(original("checklist_documentos"), base("checklist_documentos", { solicitar: { fiscal: "id-hac" } }));
     expect(html).toContain('"fiscal":"id-hac"');
