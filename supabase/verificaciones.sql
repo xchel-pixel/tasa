@@ -6716,6 +6716,8 @@ begin
   perform pg_temp.sistema();
   perform pg_temp.igual((select count(*) from servicios where organizacion_id = pg_temp.xg() and activo
                           and nombre_notion = 'Avalúo Hacendario con Revisión de Valor'), 1::bigint, 'XG: el servicio de revisión de valor con su nombre en Notion');
+  perform pg_temp.igual((select nombre from servicios where organizacion_id = pg_temp.xg()
+                          and nombre_notion = 'Avalúo Hacendario con Revisión de Valor'), 'Revisión de valor', 'Nombre visible corto (0103); el de Notion no cambia');
 end;
 $sec$;
 

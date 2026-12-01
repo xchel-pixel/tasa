@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { ARCHIVO, cspHerramienta, prepararHerramienta, type ClaveHerramientaAsesor, type Inyeccion } from "@/lib/herramientas-asesor/preparar";
-import { operacionDe, POR_LIGA } from "@/lib/herramientas-asesor/servir";
+import { domicilioUsable, operacionDe, POR_LIGA } from "@/lib/herramientas-asesor/servir";
 
 /**
  * Herramientas de asesor (0100): lo que Tasa les cambia antes de entregarlas. Sin dependencias externas, sin scripts sin
@@ -116,6 +116,15 @@ describe("Preparar las herramientas", () => {
     expect(pasa).not.toMatch(/curp|clave|cic|rfc|clabe|_f1|_f2/);
     const acta = prepararHerramienta(original("acta_entrega"), base("acta_entrega"));
     expect(acta).toContain('sessionStorage.removeItem("tasa_contrato_acta")');
+  });
+  test("dirección del trabajo: si trae la descripción (de Notion), no se manda a las herramientas", () => {
+    const desc = "Opinión de Valor con visita · Depto. Paseo Constituyentes 1085 int. 2 · 82.12 m² privativos · indiviso 2.7778%";
+    expect(domicilioUsable(desc, desc)).toBe("");
+    expect(domicilioUsable("Depto. Paseo Constituyentes 1085, 82.12 m²")).toBe("");
+    expect(domicilioUsable("Avalúo hacendario para traslado de dominio. Depto. Truchuelo 1004-A")).toBe("");
+    expect(domicilioUsable("Calle Moctezuma Mza. 10 Lt. 9, Loc. El Salitre, Querétaro", "Casa habitación")).toBe("Calle Moctezuma Mza. 10 Lt. 9, Loc. El Salitre, Querétaro");
+    expect(domicilioUsable("Av. Constituyentes 120 int. 2")).toBe("Av. Constituyentes 120 int. 2");
+    expect(domicilioUsable(null)).toBe("");
   });
   test("tipo de operación del trabajo: solo cuando se sabe", () => {
     expect(operacionDe({ calculo_traslado_id: null, servicios: { nombre_notion: "Justipreciación de Rentas" } })).toBe("arrendamiento");
